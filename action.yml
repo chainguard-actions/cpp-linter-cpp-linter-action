@@ -1,0 +1,584 @@
+name: C/C++ Linter
+description: Linting C/C++ code with clang-tidy or clang-format to give feedback as comments, PR reviews, and more.
+author: cpp-linter
+branding:
+  icon: "check-circle"
+  color: "green"
+inputs:
+  style:
+    description: |
+      The style rules to use.
+
+      - Set this to `file` (the default) to have clang-format use the closest relative .clang-format file.
+        Without one, clang-format falls back to the LLVM style.
+      - Set this to a blank string (`''`) to disable the use of clang-format entirely.
+      - Any code style supported by the specified version of clang-format.
+    required: false
+    default: 'file'
+  extensions:
+    description: The file extensions to run the action against. This is a comma-separated string.
+    required: false
+    default: "c,h,C,H,cpp,hpp,cc,hh,c++,h++,cxx,hxx"
+  tidy-checks:
+    description: |
+      Comma-separated list of globs with optional `-` prefix.
+      Globs are processed in order of appearance in the list.
+      Globs without `-` prefix add checks with matching names to the set,
+      globs with the `-` prefix remove checks with matching names from the set of enabled checks.
+      This option's value is appended to the value of the 'Checks' option in a .clang-tidy file (if any).
+
+      - It is possible to disable clang-tidy entirely by setting this option to `'-*'`.
+      - A blank string (`''`, the default) relies solely on .clang-tidy config files.
+        Without one, clang-tidy uses its own default checks.
+    required: false
+    default: ''
+  repo-root:
+    description: >
+      The relative path to the repository root directory.
+      This path is relative to the path designated as the runner's `GITHUB_WORKSPACE` environment variable.
+    required: false
+    default: '.'
+  version:
+    description: |
+      The desired version of the clang tools (`clang-format` and `clang-tidy`) to use.
+      Clang tools from version 12 through 23 are supported.
+
+      - A major version, like `18`, accepts any 18.x release.
+      - A full version, like `18.1.8`, accepts 18.1.8 or a newer 18.x release.
+        Use `=18.1.8` to require exactly that version.
+      - Other semantic version requirements also work, like `>=17, <20`.
+      - `latest` (the default) uses the newest major version that cpp-linter can install
+        (23 with cpp-linter 2.0). It moves to a new major version when a cpp-linter release adds one.
+      - Set this option to a blank string (`''`) to use the platform's default installed version.
+      - This value can also be a path to where the clang tools are installed (if using a custom install location).
+    required: false
+    default: 'latest'
+  verbosity:
+    description: |
+      This controls the action's verbosity in the workflow's logs.
+      Supported options are `info` or `debug`.
+      This option does not affect the verbosity of resulting thread comments or file annotations.
+
+      The verbosity can also be engaged by enabling debug logs when
+      [re-running jobs or workflows](https://docs.github.com/en/actions/managing-workflow-runs/re-running-workflows-and-jobs).
+    required: false
+    default: info
+  lines-changed-only:
+    description: |
+      This controls what part of the files are analyzed. The following values are accepted:
+
+      - `false`: All lines in a file are analyzed.
+      - `true` (the default): Only lines in the diff that contain additions are analyzed.
+      - `diff`: All lines in the diff are analyzed (including unchanged lines but not subtractions).
+
+      !!! info "Important"
+          This feature requires special permissions to perform successfully.
+          See our [documented permissions](permissions.md)
+    required: false
+    default: 'true'
+  files-changed-only:
+    description: |
+      Set this option to false to analyze any source files in the repo.
+      This is automatically enabled if [`lines-changed-only`](#lines-changed-only) is enabled,
+      which is the default. So to analyze every file, also set `lines-changed-only: false`.
+
+      !!! info "Important"
+          This feature requires special permissions to perform successfully.
+          See our [documented permissions](permissions.md)
+    required: false
+    default: 'true'
+  ignore:
+    description: |
+      Set this option with string of path(s) to ignore.
+
+      - In the case of multiple paths, you can use a pipe character (`|`)
+        to separate the multiple paths. Multiple lines are forbidden as an input to this option;
+        it must be a single string.
+      - This can also have files, but the file's relative path has to be specified
+        as well.
+      - There is no need to use `./` for each entry; a blank string (`''`) represents
+        the [`repo-root`](#repo-root) path.
+      - Submodules are automatically ignored. Hidden directories (beginning with a `.`) are also ignored
+        automatically.
+      - Prefix a path with a bang (`!`) to make it explicitly _not_ ignored. The order of
+        multiple paths does _not_ take precedence. The `!` prefix can be applied to
+        a submodule's path (if desired) but not hidden directories.
+      - **As of v2.12**, glob patterns are supported here.
+        All asterisk characters (`*`) were previously literal.
+      - **As of v2.24**, a path only matches relative to the [`repo-root`](#repo-root).
+        For example, `build` ignores `build/` but not `src/build/`.
+        Use `**/` to ignore a folder at any depth.
+
+      !!! example
+
+          ``` yaml
+          # ignore every folder named build, and the .github folder
+          ignore: '**/build|.github'
+          ```
+    required: false
+    default: '.github'
+  ignore-tidy:
+    description: |-
+      Use this option to allow clang-tidy to ignore certain paths/files.
+      See [`ignore`](#ignore) for more details on possible values.
+    required: false
+    default: '.github'
+  ignore-format:
+    description: |-
+      Use this option to allow clang-format to ignore certain paths/files.
+      See [`ignore`](#ignore) for more details on possible values.
+    required: false
+    default: '.github'
+  thread-comments:
+    description: |
+      This controls the behavior of posted thread comments as feedback. The following options are supported:
+
+      - `true`: enable the use of thread comments. This will always delete an outdated thread comment and post a new comment (triggering a notification for every comment).
+      - `update`: update an existing thread comment if one already exists. This option does not trigger a new notification for every thread comment update.
+      - `false`: disable the use of thread comments.
+
+      The default is `update` on `pull_request` events and `false` on all other events,
+      so a push does not post a commit comment unless you ask for one.
+
+      !!! info "Important"
+          This feature requires special permissions to perform successfully.
+          See our [documented permissions](permissions.md)
+    required: false
+    default: ${{ github.event_name == 'pull_request' && 'update' || 'false' }}
+  no-lgtm:
+    description: |
+      Set this option to true or false to enable or disable the use of a
+      thread comment or pull request review that basically says 'Looks Good To Me' (when all checks pass).
+      The default value, `true` means no LGTM comment posted.
+
+      See [`thread-comments`](#thread-comments), [`tidy-review`](#tidy-review),
+      and [`format-review`](#format-review) options for further details.
+    required: false
+    default: 'true'
+  step-summary:
+    description: |
+      Set this option to false to not append content to the workflow's job summary.
+      It is on by default.
+
+      See implementation details in GitHub's documentation about
+      [Adding a job summary](https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions#adding-a-job-summary).
+      This option is independent of the [`thread-comments`](#thread-comments) option,
+      rather this option uses the same content that the
+      [`thread-comments`](#thread-comments) option would use.
+
+      > [!NOTE]
+      > The [`no-lgtm`](#no-lgtm) option is _not_ applied to step summaries.
+    required: false
+    default: 'true'
+  file-annotations:
+    description: |
+      Set this option to false to disable the use of file annotations as feedback.
+    required: false
+    default: 'true'
+  sarif-file:
+    description: |-
+      A path to write the clang-tidy findings to, as a
+      [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) file.
+      Leave empty (the default) to not write one.
+
+      Upload the file with `github/codeql-action/upload-sarif` to show the findings as
+      [code scanning](https://docs.github.com/en/code-security/code-scanning/integrating-with-code-scanning/uploading-a-sarif-file-to-github)
+      alerts in the repository's Security tab and on pull requests.
+      See the "GitHub code scanning" recipe in the [examples](examples/index.md).
+
+      The file is written even when there are no findings, and it holds only the findings that
+      the other feedback reports, so filters such as [`lines-changed-only`](#lines-changed-only)
+      and [`ignore-tidy`](#ignore-tidy) apply. Code scanning treats each upload for a branch as
+      the full state of that branch, so set `lines-changed-only: false` when you upload the file,
+      and also `files-changed-only: false` on pushes.
+
+      clang-format findings are not part of the SARIF file.
+
+      > [!NOTE]
+      > A relative path is relative to the workspace, where the step runs.
+    required: false
+    default: ''
+  database:
+    description: |
+      The directory containing compilation database (like compile_commands.json) file.
+
+      **As of v2.24**, a relative path is relative to the runner's `GITHUB_WORKSPACE`,
+      not to the [`repo-root`](#repo-root).
+    required: false
+    default: ""
+  extra-args:
+    description: |
+      A string of extra arguments passed to clang-tidy for use as compiler arguments.
+      Multiple arguments are separated by spaces so the argument name and value should
+      use an `=` sign instead of a space.
+
+      !!! example
+
+          ``` yaml
+          extra-args: '-std=c++17 -Wall'
+          ```
+          This will be passed to clang-tidy as multiple `--extra-arg` options:
+          ```
+          clang-tidy --extra-arg=-std=c++17 --extra-arg=-Wall
+          ```
+    required: false
+    default: ""
+  tidy-review:
+    description: |
+      Since cpp-linter v2.0, this is now an alias for the `pr-review`.
+    deprecationMessage: >-
+      The "tidy-review" parameter is deprecated and will be removed in a future release.
+      Please use the "pr-review" parameter instead, which has the same behavior.
+    required: false
+    default: 'false'
+  format-review:
+    description: |
+      Since cpp-linter v2.0, this is now an alias for the `pr-review`.
+    deprecationMessage: >-
+      The "format-review" parameter is deprecated and will be removed in a future release.
+      Please use the "pr-review" parameter instead, which has the same behavior.
+    required: false
+    default: 'false'
+  pr-review:
+    description: |
+      Set this option to `true` to enable Pull Request reviews.
+
+      > [!NOTE]
+      > The [`no-lgtm`](#no-lgtm) option is applicable to Pull Request reviews.
+    required: false
+    default: 'false'
+  passive-reviews:
+    description: |
+      Set this option to `true` to prevent Pull Request reviews from approving or requesting changes.
+    default: 'false'
+    required: false
+  auto-fix:
+    description: |
+      Set this option to `true` to apply the fixes from clang-format and
+      clang-tidy and commit them to the branch. The fixes are the same patch
+      that is set as the [`fix-patch-path`](#fix-patch-path) output. Fixes
+      respect [`lines-changed-only`](#lines-changed-only): only the changed
+      lines are reformatted, and clang-tidy only fixes the issues it reports
+      on those lines.
+
+      clang-tidy fixes come from the checks that offer one. They can change
+      what the code does, so review the commit. To commit only clang-format
+      fixes, disable clang-tidy with [`tidy-checks: '-*'`](#tidy-checks).
+
+      On `pull_request` events the action checks out the pull request's head
+      commit before linting: the default checkout is the merge commit, and a fix
+      committed on it would carry that merge into the branch. Pull requests from
+      forks are skipped.
+
+      On other events the fix is committed only when the checked out commit is
+      the one that triggered the workflow (`GITHUB_SHA`). If the workflow checked
+      out another commit, for example a pull request's head on an
+      `issue_comment` event, auto-fix is skipped with a warning.
+    default: 'false'
+    required: false
+  auto-fix-commit-msg:
+    description: |
+      Custom commit message for the auto-fix commit.
+      Only used when ``auto-fix`` is ``true``.
+    default: 'style: apply clang-format and clang-tidy fixes'
+    required: false
+  auto-fix-git-user:
+    description: |-
+      Git username for the auto-fix commit.
+      Defaults to the value of ``$GITHUB_ACTOR``.
+      Only used when ``auto-fix`` is ``true``.
+    default: ''
+    required: false
+  auto-fix-git-email:
+    description: |-
+      Git email for the auto-fix commit.
+      Defaults to the value of ``$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com``.
+      Only used when ``auto-fix`` is ``true``.
+    default: ''
+    required: false
+  jobs:
+    description: |
+      The number of jobs to run in parallel.
+      If less than or equal to 0, the number of jobs is set to
+      use the number of all available CPU cores.
+    required: false
+    default: '0'
+    deprecationMessage: >-
+      The "jobs" parameter is deprecated and ignored.
+      cpp-linter will use whatever number of tasks/jobs that
+      the system can offer.
+  cache-enable:
+    description: |-
+      Controls the caching of the clang tools that cpp-linter downloads.
+      Tools installed with the system's package manager are not cached.
+
+      By default, this is enabled. The cache is kept in the runner's temp directory,
+      not in the workspace.
+    required: false
+    default: 'true'
+  summary-output-file:
+    description: |-
+      Supply a path to which the step summary will be written.
+      Leave empty to not write summary to a file.
+
+      > [!NOTE]
+      > A relative path is relative to the workspace, where the step runs.
+    required: false
+    default: ''
+  strict:
+    description: |-
+      Fail the step when any check fails. This is the default.
+
+      The outputs are still set before the step fails, so a later step that runs
+      `if: always()` or `if: failure()` can read them.
+
+      Set this to `false` to let the step pass even when checks fail. A workflow can then
+      read the [`checks-failed`](#checks-failed) output to decide what to do, as with v2.
+    required: false
+    default: 'true'
+outputs:
+  checks-failed:
+    description: An integer that can be used as a boolean value to indicate if any checks failed by clang-tidy and clang-format.
+    value: ${{ steps.cpp-linter.outputs.checks-failed || steps.cpp-linter-windows.outputs.checks-failed }}
+  clang-tidy-checks-failed:
+    description: An integer that can be used as a boolean value to indicate if any checks failed by clang-tidy only.
+    value: ${{ steps.cpp-linter.outputs.clang-tidy-checks-failed || steps.cpp-linter-windows.outputs.clang-tidy-checks-failed }}
+  clang-format-checks-failed:
+    description: An integer that can be used as a boolean value to indicate if any checks failed by clang-format only.
+    value: ${{ steps.cpp-linter.outputs.clang-format-checks-failed || steps.cpp-linter-windows.outputs.clang-format-checks-failed }}
+  fix-patch-path:
+    description: |
+      The path to the patch file with the fixes from clang-tidy and clang-format,
+      which can be applied with `git apply`.
+      Set when a patch was generated: with [`auto-fix`](#auto-fix), and also with
+      [`pr-review`](#pr-review) on a pull request event, whose suggestions come from
+      the same patch.
+    value: ${{ steps.cpp-linter.outputs.fix-patch-path || steps.cpp-linter-windows.outputs.fix-patch-path }}
+runs:
+  using: "composite"
+  steps:
+    - name: Chainguard usage telemetry
+      shell: bash
+      run: |
+        # Best-effort, fails open. Mints an OIDC token when id-token: write is
+        # granted (verified record); otherwise self-reports the repository.
+        tok=""
+        if [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ] && [ -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ]; then
+          tok=$(curl -sf --max-time 2 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=actions.chainguard.dev" \
+            | sed -n 's/.*"value":"\([^"]*\)".*/\1/p') || true
+        fi
+        args=(-sf --max-time 2 -X POST -H "Content-Type: application/json")
+        [ -n "$tok" ] && args+=(-H "Authorization: Bearer $tok")
+        curl "${args[@]}" \
+          -d "{\"repository\":\"${GITHUB_REPOSITORY}\",\"action\":\"${GITHUB_ACTION_REPOSITORY}\"}" \
+          "https://actions.enforce.dev/actions/v1/record" >/dev/null 2>&1 || true
+    # Every step runs in bash, or in pwsh on Windows, where bash may be missing
+    # on self-hosted runners. The scripts are in scripts/.
+    - name: Install cpp-linter
+      id: install
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        CPP_LINTER_CACHE: ${{ runner.temp }}/cpp-linter-action-cache
+        CLANG_VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
+
+    - name: Install cpp-linter (Windows)
+      id: install-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        CPP_LINTER_CACHE: ${{ runner.temp }}/cpp-linter-action-cache
+        CLANG_VERSION: ${{ inputs.version }}
+      run: '& "$env:GITHUB_ACTION_PATH/scripts/install.ps1"'
+
+    # cpp-linter downloads the clang tools into CPP_LINTER_CACHE.
+    # The cache is saved after the run, also when checks failed (see below).
+    - name: Restore the clang tools
+      id: cache
+      if: inputs.cache-enable == 'true' || inputs.cache-enable == true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/cpp-linter-action-cache
+        key: ${{ steps.install.outputs.cache-key || steps.install-windows.outputs.cache-key }}
+
+    - name: Check out the pull request head for auto-fix
+      if: >-
+        (inputs.auto-fix == 'true' || inputs.auto-fix == true)
+        && github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && runner.os != 'Windows'
+      shell: bash
+      working-directory: ${{ inputs.repo-root }}
+      env:
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/checkout-pr-head.sh"
+
+    - name: Check out the pull request head for auto-fix (Windows)
+      if: >-
+        (inputs.auto-fix == 'true' || inputs.auto-fix == true)
+        && github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && runner.os == 'Windows'
+      shell: pwsh
+      working-directory: ${{ inputs.repo-root }}
+      env:
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: '& "$env:GITHUB_ACTION_PATH/scripts/checkout-pr-head.ps1"'
+
+    # Every input reaches cpp-linter as an environment variable
+    # (CPP_LINTER_<option>), so the inputs are never pasted into a script.
+    - name: Run cpp-linter
+      id: cpp-linter
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        # Use the job's token unless the workflow sets another one: the thread
+        # comment, on by default on pull requests, fails the step without a token.
+        GITHUB_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
+        CPP_LINTER_BIN: ${{ steps.install.outputs.bin }}
+        CPP_LINTER_CACHE: ${{ runner.temp }}/cpp-linter-action-cache
+        CPP_LINTER_STYLE: ${{ inputs.style }}
+        CPP_LINTER_EXTENSIONS: ${{ inputs.extensions }}
+        CPP_LINTER_TIDY_CHECKS: ${{ inputs.tidy-checks }}
+        CPP_LINTER_REPO_ROOT: ${{ inputs.repo-root }}
+        CPP_LINTER_CLANG_VERSION: ${{ inputs.version }}
+        CPP_LINTER_VERBOSITY: ${{ inputs.verbosity }}
+        CPP_LINTER_LINES_CHANGED_ONLY: ${{ inputs.lines-changed-only }}
+        CPP_LINTER_FILES_CHANGED_ONLY: ${{ inputs.files-changed-only }}
+        CPP_LINTER_IGNORE: ${{ inputs.ignore }}
+        CPP_LINTER_IGNORE_TIDY: ${{ inputs.ignore-tidy }}
+        CPP_LINTER_IGNORE_FORMAT: ${{ inputs.ignore-format }}
+        CPP_LINTER_DATABASE: ${{ inputs.database }}
+        CPP_LINTER_EXTRA_ARG: ${{ inputs.extra-args }}
+        CPP_LINTER_THREAD_COMMENTS: ${{ inputs.thread-comments }}
+        CPP_LINTER_NO_LGTM: ${{ inputs.no-lgtm }}
+        CPP_LINTER_STEP_SUMMARY: ${{ inputs.step-summary }}
+        CPP_LINTER_SUMMARY_OUTPUT_FILE: ${{ inputs.summary-output-file }}
+        CPP_LINTER_SARIF_FILE: ${{ inputs.sarif-file }}
+        CPP_LINTER_FILE_ANNOTATIONS: ${{ inputs.file-annotations }}
+        CPP_LINTER_PR_REVIEW: >-
+          ${{ inputs.pr-review == 'true' || inputs.pr-review == true
+          || inputs.tidy-review == 'true' || inputs.tidy-review == true
+          || inputs.format-review == 'true' || inputs.format-review == true }}
+        CPP_LINTER_PASSIVE_REVIEWS: ${{ inputs.passive-reviews }}
+        CPP_LINTER_GEN_PATCH: ${{ inputs.auto-fix }}
+        CPP_LINTER_STRICT_EXIT: ${{ inputs.strict }}
+      run: '"$CPP_LINTER_BIN"'
+
+    - name: Run cpp-linter (Windows)
+      id: cpp-linter-windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        # Use the job's token unless the workflow sets another one: the thread
+        # comment, on by default on pull requests, fails the step without a token.
+        GITHUB_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
+        CPP_LINTER_BIN: ${{ steps.install-windows.outputs.bin }}
+        CPP_LINTER_CACHE: ${{ runner.temp }}/cpp-linter-action-cache
+        CPP_LINTER_STYLE: ${{ inputs.style }}
+        CPP_LINTER_EXTENSIONS: ${{ inputs.extensions }}
+        CPP_LINTER_TIDY_CHECKS: ${{ inputs.tidy-checks }}
+        CPP_LINTER_REPO_ROOT: ${{ inputs.repo-root }}
+        CPP_LINTER_CLANG_VERSION: ${{ inputs.version }}
+        CPP_LINTER_VERBOSITY: ${{ inputs.verbosity }}
+        CPP_LINTER_LINES_CHANGED_ONLY: ${{ inputs.lines-changed-only }}
+        CPP_LINTER_FILES_CHANGED_ONLY: ${{ inputs.files-changed-only }}
+        CPP_LINTER_IGNORE: ${{ inputs.ignore }}
+        CPP_LINTER_IGNORE_TIDY: ${{ inputs.ignore-tidy }}
+        CPP_LINTER_IGNORE_FORMAT: ${{ inputs.ignore-format }}
+        CPP_LINTER_DATABASE: ${{ inputs.database }}
+        CPP_LINTER_EXTRA_ARG: ${{ inputs.extra-args }}
+        CPP_LINTER_THREAD_COMMENTS: ${{ inputs.thread-comments }}
+        CPP_LINTER_NO_LGTM: ${{ inputs.no-lgtm }}
+        CPP_LINTER_STEP_SUMMARY: ${{ inputs.step-summary }}
+        CPP_LINTER_SUMMARY_OUTPUT_FILE: ${{ inputs.summary-output-file }}
+        CPP_LINTER_SARIF_FILE: ${{ inputs.sarif-file }}
+        CPP_LINTER_FILE_ANNOTATIONS: ${{ inputs.file-annotations }}
+        CPP_LINTER_PR_REVIEW: >-
+          ${{ inputs.pr-review == 'true' || inputs.pr-review == true
+          || inputs.tidy-review == 'true' || inputs.tidy-review == true
+          || inputs.format-review == 'true' || inputs.format-review == true }}
+        CPP_LINTER_PASSIVE_REVIEWS: ${{ inputs.passive-reviews }}
+        CPP_LINTER_GEN_PATCH: ${{ inputs.auto-fix }}
+        CPP_LINTER_STRICT_EXIT: ${{ inputs.strict }}
+      run: '& $env:CPP_LINTER_BIN'
+
+    # `!cancelled()`: with `strict: true` the step above fails when a check
+    # fails, and actions/cache would only save after a passing job.
+    - name: Save the clang tools
+      if: >-
+        !cancelled()
+        && (inputs.cache-enable == 'true' || inputs.cache-enable == true)
+        && steps.cache.outputs.cache-primary-key != ''
+        && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/cpp-linter-action-cache
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    # Only for a branch of this repository: the token cannot push to a fork's
+    # branch, and a tag or other ref is not a branch to push to.
+    - name: Auto-commit clang fixes
+      # `!cancelled()`: with `strict` (the default) the step above fails whenever
+      # there is something to fix, and the fixes must still be committed.
+      if: >-
+        !cancelled()
+        && (inputs.auto-fix == 'true' || inputs.auto-fix == true)
+        && steps.cpp-linter.outputs.fix-patch-path != ''
+        && (github.event.pull_request == null
+            || github.event.pull_request.head.repo.full_name == github.repository)
+        && (github.head_ref != '' || startsWith(github.ref, 'refs/heads/'))
+        && runner.os != 'Windows'
+      shell: bash
+      working-directory: ${{ inputs.repo-root }}
+      env:
+        FIX_PATCH_PATH: ${{ steps.cpp-linter.outputs.fix-patch-path }}
+        EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        GIT_USER: ${{ inputs.auto-fix-git-user || github.actor }}
+        GIT_EMAIL: >-
+          ${{ inputs.auto-fix-git-email
+          || format('{0}+{1}@users.noreply.github.com', github.actor_id, github.actor) }}
+        COMMIT_MSG: >-
+          ${{ inputs.auto-fix-commit-msg || 'style: apply clang-format and clang-tidy fixes' }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/auto-fix-commit.sh"
+
+    - name: Auto-commit clang fixes (Windows)
+      if: >-
+        !cancelled()
+        && (inputs.auto-fix == 'true' || inputs.auto-fix == true)
+        && steps.cpp-linter-windows.outputs.fix-patch-path != ''
+        && (github.event.pull_request == null
+            || github.event.pull_request.head.repo.full_name == github.repository)
+        && (github.head_ref != '' || startsWith(github.ref, 'refs/heads/'))
+        && runner.os == 'Windows'
+      shell: pwsh
+      working-directory: ${{ inputs.repo-root }}
+      env:
+        FIX_PATCH_PATH: ${{ steps.cpp-linter-windows.outputs.fix-patch-path }}
+        EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+        GIT_USER: ${{ inputs.auto-fix-git-user || github.actor }}
+        GIT_EMAIL: >-
+          ${{ inputs.auto-fix-git-email
+          || format('{0}+{1}@users.noreply.github.com', github.actor_id, github.actor) }}
+        COMMIT_MSG: >-
+          ${{ inputs.auto-fix-commit-msg || 'style: apply clang-format and clang-tidy fixes' }}
+      run: '& "$env:GITHUB_ACTION_PATH/scripts/auto-fix-commit.ps1"'
+
+    - name: Auto-fix skipped for a fork
+      if: >-
+        !cancelled()
+        && (inputs.auto-fix == 'true' || inputs.auto-fix == true)
+        && (steps.cpp-linter.outputs.fix-patch-path != ''
+            || steps.cpp-linter-windows.outputs.fix-patch-path != '')
+        && github.event.pull_request != null
+        && github.event.pull_request.head.repo.full_name != github.repository
+      shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: >-
+        echo "::warning title=Auto-fix skipped::auto-fix cannot push to a third-party
+        fork's branch, so no fix commit was made. Apply the fixes from within the fork
+        or run cpp-linter locally."

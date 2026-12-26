@@ -1,0 +1,36 @@
+version: "0.2"
+words:
+  - bugprone
+  - Cachy
+  - cppcoreguidelines
+  - filelock
+  - fontawesome
+  - htmltitle
+  - hustcer
+  - imgproxy
+  - inlinehilite
+  - IREE
+  - libc
+  - linenums
+  - LLNL
+  - llms
+  - mkdocs
+  - mypy
+  - Neta
+  - Nextcloud
+  - pacman
+  - pymdownx
+  - pymdown
+  - pyyaml
+  - sarif
+  - superfences
+  - stylesheet
+  - twemoji
+  - venv
+  - winget
+  - Zondax
+ignorePaths:
+  - .gitattributes
+  - .gitignore
+  - .venv
+  - CHANGELOG.md
